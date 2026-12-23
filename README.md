@@ -48,7 +48,9 @@ Full tables: [results/RESULTS.md](results/RESULTS.md). Training curves and confu
 ├── fix_anomaly_data.py
 ├── train_anomaly.py        # build the kNN reference bank
 ├── demo_inspect.py         # laptop demo: detector + anomaly → PASS/FAIL
-├── anomaly_model.pkl       # fitted anomaly model
+├── anomaly_model.pkl       # fitted anomaly model (laptop)
+├── anomaly_bank.npz        # NumPy reference bank used on the Jetson
+├── val_set.tar.gz.part_*   # validation set for Jetson FP16 accuracy (cat parts, then extract)
 ├── data.yaml
 ├── models/                 # trained weights (.pt) and ONNX exports
 ├── jetson/                 # TensorRT inference + IMX219 camera scripts
