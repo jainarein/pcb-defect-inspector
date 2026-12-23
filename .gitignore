@@ -1,1 +1,7 @@
-val_set.tar.gz
+__pycache__/
+*.pyc
+*.engine
+pcb_env*/
+pcb_project/datasets/
+runs/
+.vscode/

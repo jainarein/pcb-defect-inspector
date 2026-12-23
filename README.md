@@ -1,221 +1,99 @@
-# PCB Defect Inspector — Low-Cost Edge AI Automated Optical Inspection
+# PCB Defect Inspector
 
-A complete, low-cost PCB defect inspection system combining quantized YOLO11n object detection with nearest-neighbor anomaly detection, designed to run on a Raspberry Pi.
+PCB defect detection with YOLOv8n and YOLO11n, deployed as TensorRT FP16 engines on an NVIDIA Jetson Nano 4 GB, plus a training-free nearest-neighbour anomaly branch. All edge numbers were measured on the Jetson.
 
----
+## On-device results
 
-## The Problem
+YOLOv8n TensorRT FP16 engine running on the Jetson Nano:
 
-Small and medium electronics manufacturers inspect PCBs manually — slow, inconsistent, and prone to fatigue. Commercial AOI machines cost ₹5,00,000+, out of reach for most MSMEs.
+| Missing hole | Open circuit | Spurious copper |
+|---|---|---|
+| ![](docs/images/jetson_missing_hole.jpg) | ![](docs/images/jetson_open_circuit.jpg) | ![](docs/images/jetson_spurious_copper.jpg) |
 
-## The Solution
+## Pipeline
 
-A Raspberry Pi + camera + ring light that inspects each board in under 3 seconds, entirely offline, for under ₹15,000 in hardware.
+![Pipeline](docs/images/pipeline.png)
 
----
-
-## How It Works
-
-The system runs two independent checks on every board image:
-
-### Check 1 — YOLO Defect Detector (Known Defects)
-
-A YOLO11n model scans the board for 6 trained defect types: missing hole, mouse bite, open circuit, short, spur, and spurious copper. It draws bounding boxes with confidence scores. Any detection above 0.4 confidence triggers a FAIL.
-
-### Check 2 — Anomaly Detector (Unknown/New Boards)
-
-When a factory starts making a new board, YOLO only knows the 6 defects it was trained on — it has no idea what the new board should look like. The anomaly module fills this gap.
-
-It learns what a "good" board looks like from just 10–20 defect-free samples. For each image it extracts a 224-dimensional feature vector (color histograms + edge density + texture variance), builds a memory bank, and uses k-nearest-neighbor distance to flag boards that look different from known-good ones.
-
-### Verdict
-
-```
-IF (any YOLO detection > 0.4) OR (anomaly score > threshold):
-    → FAIL
-ELSE:
-    → PASS
-```
-
----
+- **Detection (GPU):** resize to 640×640 → YOLO TensorRT FP16 → confidence ≥ 0.4 → NMS (IoU 0.45).
+- **Anomaly (CPU):** resize to 224×224 → 224-d descriptor (96 colour histogram + 64 Canny edge density + 64 Laplacian variance) → z-score → mean distance to 5 nearest neighbours in a bank of 1,511 defect-free images.
+- **Verdict:** FAIL if any defect is detected or the anomaly score exceeds its threshold.
 
 ## Results
 
-### Detection Accuracy
+Dataset: PKU PCB defects, 6 classes, 693 images (554 train / 139 val, 602 val defects).
 
-| Metric | YOLOv8n | YOLO11n |
-|--------|---------|---------|
-| mAP@50 | 91.7% | **92.6%** |
-| mAP@50-95 | 48.3% | **49.2%** |
-| Precision | 94.7% | **95.3%** |
-| Recall | 87.8% | 87.7% |
-| Parameters | 3.13M | **2.60M** |
-| Model size | 6.2 MB | **5.3 MB** |
-| GFLOPs | 8.6 | **6.4** |
-| CPU inference (ONNX) | **54.3 ms** | 70.4 ms |
+| | YOLOv8n | YOLO11n |
+|---|---|---|
+| Parameters | 3.13 M | 2.60 M |
+| mAP@0.5, laptop FP32 | 91.4% | 92.3% |
+| mAP@0.5:0.95, laptop FP32 | 48.2% | 49.1% |
+| mAP@0.5, Jetson FP16 | 88.0% | 86.9% |
+| mAP@0.5:0.95, Jetson FP16 | 41.3% | 40.3% |
+| Latency, Jetson FP16 | 64.1 ms | 68.2 ms |
 
-### Per-Class Performance (YOLO11n)
+YOLO11n is more accurate in FP32, but after FP16 conversion YOLOv8n is both more accurate and faster on the Jetson.
 
-| Class | Precision | Recall | mAP@50 |
-|-------|-----------|--------|--------|
-| missing_hole | 0.985 | 0.974 | 0.981 |
-| mouse_bite | 0.959 | 0.869 | 0.933 |
-| open_circuit | 0.933 | 0.898 | 0.942 |
-| short | 0.993 | 0.909 | 0.970 |
-| spur | 0.967 | 0.732 | 0.798 |
-| spurious_copper | 0.941 | 0.889 | 0.945 |
+End-to-end on the Jetson: **136.9 ms per board** (pre-process 31.6, H2D 3.3, inference 70.1, D2H 0.4, NMS 3.8, anomaly features 24.9, kNN 2.8). Detector-only board-level recall on PKU: 0.935 with zero false rejects.
 
-### Anomaly Detection
+Anomaly branch: AUROC 0.862 on DeepPCB, 0.22 on PKU (does not transfer across board designs). An earlier figure of 0.918 came from test images that were inside the reference bank and is not valid.
 
-| Metric | Value |
-|--------|-------|
-| AUROC | 0.918 |
-| Best F1 | 0.930 |
-| Accuracy | 91.8% |
+Full tables: [results/RESULTS.md](results/RESULTS.md). Training curves and confusion matrices: [results/training/](results/training/).
 
----
+## Repository layout
 
-## Hardware
-
-| Component | Specification |
-|-----------|--------------|
-| Compute | Raspberry Pi 4/5 (4 GB) |
-| Camera | RPi Camera Module 3 |
-| Storage + PSU | 32 GB microSD + USB-C |
-| Lighting | LED ring light |
-| Enclosure | 3D-printed / acrylic |
-
----
-
-## Quick Start
-
-### 1. Clone and install
-
-```bash
-git clone https://github.com/jainarein/pcb-defect-inspector.git
-cd pcb-defect-inspector
-python -m venv venv
-source venv/bin/activate
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
-pip install ultralytics opencv-python scikit-learn onnxruntime
+```
+├── prepare_dataset.py      # PKU VOC → YOLO format, 80/20 split, data.yaml
+├── export_models.py        # PyTorch → ONNX
+├── setup_anomaly_data.py   # build DeepPCB defect-free reference set
+├── fix_anomaly_data.py
+├── train_anomaly.py        # build the kNN reference bank
+├── demo_inspect.py         # laptop demo: detector + anomaly → PASS/FAIL
+├── anomaly_model.pkl       # fitted anomaly model
+├── data.yaml
+├── models/                 # trained weights (.pt) and ONNX exports
+├── jetson/                 # TensorRT inference + IMX219 camera scripts
+├── results/                # result tables, training curves, ablation data
+├── docs/images/            # figures used in this README
+└── test_images/
 ```
 
-### 2. Download datasets
+## Usage
 
-- PKU PCB Defect Dataset: https://www.kaggle.com/datasets/akhatova/pcb-defects
-- DeepPCB: `git clone https://github.com/tangsanli5201/DeepPCB.git`
-
-### 3. Prepare dataset
+### Train and export (PC)
 
 ```bash
+pip install -r requirements.txt
 python prepare_dataset.py
+yolo detect train model=yolov8n.pt data=pcb_project/data.yaml epochs=100 imgsz=640 batch=16
+yolo detect train model=yolo11n.pt data=pcb_project/data.yaml epochs=100 imgsz=640 batch=16
+yolo export model=models/yolov8n_best.pt format=onnx opset=18
+python setup_anomaly_data.py && python train_anomaly.py
+python demo_inspect.py
 ```
 
-### 4. Train detectors
+### Deploy (Jetson Nano, JetPack 4.6.1)
 
 ```bash
-yolo task=detect mode=train model=yolov8n.pt data=pcb_project/data.yaml epochs=100 imgsz=640 batch=16 device=0 project=runs name=baseline
-yolo task=detect mode=train model=yolo11n.pt data=pcb_project/data.yaml epochs=100 imgsz=640 batch=16 device=0 project=runs name=yolo11n
+/usr/src/tensorrt/bin/trtexec --onnx=yolov8n_best.onnx --fp16 --saveEngine=yolov8n.engine
+export LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libgomp.so.1
+python3 jetson/infer_img.py --engine yolov8n.engine --img board.jpg --out result.jpg
 ```
 
-### 5. Export to ONNX
+Camera capture and troubleshooting: [jetson/README.md](jetson/README.md).
 
-```bash
-python export_models.py
-```
+## Setup
 
-### 6. Train anomaly module
+| | |
+|---|---|
+| Training | NVIDIA T550 laptop GPU, PyTorch 2.5.1, Ultralytics; 100 epochs, 640 px, batch 16 |
+| Edge | Jetson Nano 4 GB, JetPack 4.6.1, TensorRT 8.0.1.6, PyCUDA, 5 W mode |
+| Camera | Raspberry Pi Camera v2 (IMX219), CSI |
+| Data | [PKU PCB defects](https://www.kaggle.com/datasets/akhatova/pcb-defects), [DeepPCB](https://github.com/tangsanli5201/DeepPCB) |
 
-```bash
-python setup_anomaly_data.py
-python fix_anomaly_data.py
-python train_anomaly.py
-```
+## Limitations
 
-### 7. Run inspection
-
-```bash
-python demo_inspect.py                    # random validation image
-python demo_inspect.py path/to/board.jpg  # specific image
-```
-
----
-
-## Project Structure
-
-```
-pcb-defect-inspector/
-├── prepare_dataset.py          # PKU XML → YOLO format + train/val split
-├── setup_anomaly_data.py       # Prepare anomaly training data
-├── fix_anomaly_data.py         # Add DeepPCB templates to good set
-├── train_anomaly.py            # Train nearest-neighbor anomaly detector
-├── export_models.py            # Export YOLO models to ONNX
-├── demo_inspect.py             # Full inspection pipeline → PASS/FAIL
-├── anomaly_model.pkl           # Trained anomaly model
-├── pcb_project/
-│   ├── data.yaml               # YOLO dataset config
-│   └── datasets/pcb_merged/    # Merged dataset in YOLO format
-├── runs/                       # Training outputs
-├── inhouse_boards/             # Anomaly detection data (good + defective)
-└── docs/                       # Result images
-```
-
----
-
-## Training Pipeline
-
-```
-PKU Dataset (XML) → prepare_dataset.py → YOLO format (693 images, 6 classes)
-                                              │
-                                    ┌─────────┴─────────┐
-                                    ▼                   ▼
-                               YOLOv8n              YOLO11n
-                                    │                   │
-                                    ▼                   ▼
-                               ONNX export         ONNX export
-                                    └─────────┬─────────┘
-                                              ▼
-                                    CPU / Pi benchmark
-
-PKU + DeepPCB → setup scripts → good/defective split → train_anomaly.py → anomaly_model.pkl
-```
-
----
-
-## Tech Stack
-
-- Ultralytics YOLO (YOLOv8n, YOLO11n)
-- ONNX Runtime
-- scikit-learn (NearestNeighbors)
-- OpenCV
-- Training: NVIDIA T550, Intel i7-13620H, 32 GB RAM
-- Deployment: Raspberry Pi 4/5
-
----
-
-## Future Work
-
-- Raspberry Pi 5 benchmarks
-- INT8 TFLite quantization
-- Deep feature extraction (PatchCore with ResNet backbone)
-- Spatial anomaly localization with heatmaps
-- Real factory board dataset
-- Web dashboard for inspection history
-
----
-
-## Datasets
-
-- [PKU PCB Defect Dataset](https://www.kaggle.com/datasets/akhatova/pcb-defects) — 693 images, 6 classes
-- [DeepPCB](https://github.com/tangsanli5201/DeepPCB) — 1500+ template images
+One training run per model, results on the validation split, a single detection dataset, no power measurement, and live camera shots of real boards fall outside the training distribution.
 
 ## License
 
 MIT
-
-## Acknowledgements
-
-- [Ultralytics YOLO](https://github.com/ultralytics/ultralytics)
-- [PKU Robotics Lab](https://robotics.pkusz.edu.cn/resources/dataset/)
-- [DeepPCB](https://github.com/tangsanli5201/DeepPCB) by Tang et al.
-- [PatchCore](https://arxiv.org/abs/2106.08265) (Roth et al., CVPR 2022) for anomaly detection inspiration
