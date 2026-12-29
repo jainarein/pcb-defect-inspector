@@ -68,6 +68,13 @@ The loss grows with how elongated the board is (mAP@0.5:0.95 points lost by stre
 
 Power is the average of the 5 V input sensor over about 50 s of continuous inference. Pre-processing, the anomaly branch and the camera are not included.
 
+Inference time varies between sessions. In the five unseen-design runs (section 2b) it was higher than above; the cause was not isolated, but YOLOv8n was faster every time:
+
+| Inference (ms) | Round 1 | 2 | 3 | 4 | 5 | Mean |
+|---|---|---|---|---|---|---|
+| YOLOv8n | 74.2 | 73.2 | 70.0 | 78.8 | 77.4 | 74.7 |
+| YOLO11n | 75.6 | 75.9 | 72.9 | 82.2 | 80.5 | 77.4 |
+
 ## 2b. Board designs not seen in training
 
 `new_board_test.py`: train on eight of the ten PKU designs, test on the other two, five rounds. mAP@0.5 / mAP@0.5:0.95 (%).
