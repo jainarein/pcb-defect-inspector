@@ -135,6 +135,8 @@ def main():
     chw, r, pad = preprocess(frame)
 
     net = TRTEngine(args.engine)
+    for _ in range(5):          # warm-up: the first runs include GPU start-up time
+        net.infer(chw)
     t0 = time.time()
     out = net.infer(chw)
     ms = (time.time() - t0) * 1000
