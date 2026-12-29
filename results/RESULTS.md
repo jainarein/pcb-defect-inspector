@@ -70,7 +70,21 @@ Power is the average of the 5 V input sensor over about 50 s of continuous infer
 
 ## 2b. Board designs not seen in training
 
-`new_board_test.py`: train on eight of the ten PKU designs, test on the other two, five rounds. FP32 on the laptop, mAP@0.5 / mAP@0.5:0.95 (%).
+`new_board_test.py`: train on eight of the ten PKU designs, test on the other two, five rounds. mAP@0.5 / mAP@0.5:0.95 (%).
+
+**Jetson Nano, FP16**
+
+| Test designs | Images | YOLOv8n kept | YOLO11n kept | YOLOv8n stretched | YOLO11n stretched |
+|---|---|---|---|---|---|
+| 01, 12 | 180 | 62.2 / 27.4 | 58.8 / 23.7 | 53.3 / 22.2 | 52.7 / 21.4 |
+| 07, 11 | 120 | 90.2 / 43.8 | 91.3 / 43.3 | 89.5 / 39.1 | 90.0 / 38.1 |
+| 09, 10 | 92 | 80.0 / 38.6 | 80.0 / 40.3 | 86.7 / 39.8 | 86.7 / 41.4 |
+| 05, 08 | 120 | 84.5 / 40.7 | 86.8 / 42.5 | 80.5 / 35.6 | 79.8 / 35.2 |
+| 04, 06 | 181 | 70.4 / 31.9 | 68.2 / 32.0 | 61.8 / 26.8 | 69.2 / 31.1 |
+| **Mean** | | **77.4 / 36.5** | **77.0 / 36.4** | 74.4 / 32.7 | 75.7 / 33.4 |
+| Std. dev. | | 11.2 / 6.7 | 13.4 / 8.4 | 16.0 / 7.8 | 15.1 / 7.7 |
+
+**Laptop, FP32**
 
 | Test designs | Images | YOLOv8n kept | YOLO11n kept | YOLOv8n stretched | YOLO11n stretched |
 |---|---|---|---|---|---|
@@ -125,4 +139,4 @@ For DeepPCB the reference bank holds the 1,000 training templates and the thresh
 
 ## Limitations
 
-One training run per split; the random-split results use the validation images that also selected the checkpoint; unseen-design results were measured on the laptop, not on the Jetson; only ten defect-free PKU boards for the false-reject rate.
+One training run per split; the random-split results use the validation images that also selected the checkpoint; only ten defect-free PKU boards for the false-reject rate.

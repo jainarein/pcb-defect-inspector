@@ -28,12 +28,12 @@ Dataset: PKU PCB defects, 6 classes, 693 images (554 train / 139 val, 602 val de
 | mAP@0.5 / 0.5:0.95, laptop FP32 | 91.4 / 48.2 | 92.3 / 49.1 |
 | mAP@0.5 / 0.5:0.95, **Jetson FP16, aspect ratio kept** | 91.0 / 48.9 | **92.7 / 49.1** |
 | mAP@0.5 / 0.5:0.95, Jetson FP16, image stretched | 90.5 / 43.7 | 89.5 / 42.4 |
-| mAP@0.5 / 0.5:0.95, **board designs not seen in training** (laptop, mean of 5 rounds) | 77.5 / 36.6 | 77.1 / 36.5 |
+| mAP@0.5 / 0.5:0.95, **board designs not seen in training** (Jetson FP16, mean of 5 rounds) | 77.4 / 36.5 | 77.0 / 36.4 |
 | Inference on the Jetson, Python | **67.4 ms** | 71.5 ms |
 | Power / energy per inference (5 W mode) | 4.24 W / **0.27 J** | 4.22 W / 0.29 J |
 
 - **Resizing matters, FP16 does not.** With the aspect ratio kept, as in training, the FP16 engines match the laptop. Stretching the image to 640×640 costs 5 to 7 points of mAP@0.5:0.95; FP16 alone changes it by less than 0.5.
-- **New board designs are much harder.** PKU has only ten designs, and a random split puts all of them in training. On designs left out of training, mAP@0.5 drops by about 15 points and the two models perform the same.
+- **New board designs are much harder.** PKU has only ten designs, and a random split puts all of them in training. On designs left out of training, mAP@0.5 drops by about 15 points and the two models perform the same. The Jetson averages match the laptop within 0.3 points here too.
 - **Full pipeline: 136.9 ms per board** on the Jetson (pre-processing 31.6, inference 70.1, NMS 3.8, anomaly branch 27.7, copies 3.7), measured with stretched input.
 - **The anomaly branch does not transfer to a new design.** AUROC is 0.862 on DeepPCB but 0.22 on PKU, where it rejects all ten defect-free boards. The detector alone finds 130 of 139 defective boards and rejects none of the ten.
 
@@ -98,7 +98,7 @@ Camera capture and troubleshooting: [jetson/README.md](jetson/README.md).
 
 ## Limitations
 
-One training run per split, the random-split results use the validation images that also selected the checkpoint, the unseen-design results were measured on the laptop, and only ten defect-free PKU boards are available. Assembled boards in front of the camera are not detected, because training used bare boards.
+One training run per split, the random-split results use the validation images that also selected the checkpoint, and only ten defect-free PKU boards are available. Assembled boards in front of the camera are not detected, because training used bare boards.
 
 ## License
 
