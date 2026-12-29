@@ -57,6 +57,40 @@ def nms(boxes, scores, iou_thres):
     return keep
 
 
+def preprocess(frame):
+    """Fit a BGR image to 640x640 with its aspect ratio kept (grey border), as in training.
+
+    Stretching the image instead lowers mAP@0.5:0.95 by 5 to 7 points, see results/RESULTS.md.
+    Returns the CHW float32 input, the scale factor and the left/top border in pixels.
+    """
+    h, w = frame.shape[:2]
+    r = INPUT_SIZE / float(max(h, w))
+    nw, nh = int(round(w * r)), int(round(h * r))
+    px, py = (INPUT_SIZE - nw) // 2, (INPUT_SIZE - nh) // 2
+    canvas = np.full((INPUT_SIZE, INPUT_SIZE, 3), 114, np.uint8)
+    canvas[py:py + nh, px:px + nw] = cv2.resize(frame, (nw, nh))
+    rgb = canvas[:, :, ::-1].astype(np.float32) / 255.0
+    return np.ascontiguousarray(rgb.transpose(2, 0, 1)), r, (px, py)
+
+
+def postprocess(out, r, pad, w, h):
+    """Decode the 1 x (4 + C) x 8400 output to [(x, y, w, h), class, confidence] in image pixels."""
+    pred = np.squeeze(out, 0).T
+    cls = pred[:, 4:].argmax(1)
+    conf = pred[:, 4:].max(1)
+    boxes, scores, ids = [], [], []
+    for i in np.where(conf >= CONF_THRES)[0]:
+        cx, cy, bw, bh = pred[i, :4]
+        x1 = max(0.0, (cx - bw / 2 - pad[0]) / r)
+        y1 = max(0.0, (cy - bh / 2 - pad[1]) / r)
+        x2 = min(float(w), (cx + bw / 2 - pad[0]) / r)
+        y2 = min(float(h), (cy + bh / 2 - pad[1]) / r)
+        boxes.append([int(x1), int(y1), int(x2 - x1), int(y2 - y1)])
+        scores.append(float(conf[i]))
+        ids.append(int(cls[i]))
+    return [(boxes[k], ids[k], scores[k]) for k in nms(boxes, scores, IOU_THRES)]
+
+
 class TRTEngine:
     """Minimal TensorRT 8 engine wrapper: one input, one output."""
 
@@ -98,31 +132,14 @@ def main():
         sys.exit("cannot read " + args.img)
     h, w = frame.shape[:2]
 
-    # Direct resize to 640x640, RGB, [0,1], CHW (matches the benchmarked pipeline)
-    img = cv2.cvtColor(cv2.resize(frame, (INPUT_SIZE, INPUT_SIZE)), cv2.COLOR_BGR2RGB)
-    chw = (img.astype(np.float32) / 255.0).transpose(2, 0, 1)
+    chw, r, pad = preprocess(frame)
 
     net = TRTEngine(args.engine)
     t0 = time.time()
     out = net.infer(chw)
     ms = (time.time() - t0) * 1000
 
-    # Output 1 x (4 + C) x 8400 -> 8400 x (4 + C)
-    pred = np.squeeze(out, 0).T
-    boxes, scores, cls_ids = [], [], []
-    sx, sy = w / INPUT_SIZE, h / INPUT_SIZE
-    for row in pred:
-        cls_scores = row[4:]
-        k = int(np.argmax(cls_scores))
-        conf = float(cls_scores[k])
-        if conf < CONF_THRES:
-            continue
-        cx, cy, bw, bh = row[:4]
-        boxes.append([int((cx - bw / 2) * sx), int((cy - bh / 2) * sy), int(bw * sx), int(bh * sy)])
-        scores.append(conf)
-        cls_ids.append(k)
-
-    dets = [(boxes[k], cls_ids[k], scores[k]) for k in nms(boxes, scores, IOU_THRES)]
+    dets = postprocess(out, r, pad, w, h)
     for (x, y, bw, bh), k, conf in dets:
         cv2.rectangle(frame, (x, y), (x + bw, y + bh), COLORS[k], 3)
         cv2.putText(frame, "%s %.2f" % (CLASS_NAMES[k], conf), (x, max(0, y - 8)),

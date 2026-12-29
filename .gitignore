@@ -5,3 +5,5 @@ pcb_env*/
 pcb_project/datasets/
 runs/
 .vscode/
+new_board_runs/
+new_board_check/
